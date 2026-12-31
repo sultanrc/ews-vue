@@ -349,11 +349,11 @@ onUnmounted(() => {
               >
                 {{
                   latestData?.overallStatus === 'DANGER'
-                    ? 'CRITICAL — DANGER'
+                    ? 'CRITICAL / DANGER'
                     : latestData?.overallStatus === 'WARNING'
                       ? 'THRESHOLD WARNING'
                       : latestData?.overallStatus === 'SAFE'
-                        ? 'NORMAL — SAFE'
+                        ? 'NORMAL / SAFE'
                         : 'CONNECTING'
                 }}
               </span>
