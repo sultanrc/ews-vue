@@ -1,3 +1,20 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@theme {
+  --color-primary: #f8fafc;
+  --color-secondary: #e2e8f0;
+  --color-temp: #b50713;
+  --color-hum: #0284c7;
+  --color-safe: #059669;
+  --color-danger: #dc2626;
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-slate-200, currentColor);
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "early-warning-system-web-vue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Early Warning System (EWS) — Root runner for backend and frontend",
+  "scripts": {
+    "dev": "concurrently --names \"BE,FE\" --prefix-colors \"cyan.bold,green.bold\" \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "dev:be": "npm --prefix backend run dev",
+    "dev:fe": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

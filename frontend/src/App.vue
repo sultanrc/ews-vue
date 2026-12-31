@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { RouterView } from 'vue-router'
 import Nav from './components/Nav.vue'
 import Header from './components/Header.vue'
@@ -6,31 +6,35 @@ import Footer from './components/Footer.vue'
 </script>
 
 <template>
-  <nav
+  <aside
     id="nav"
-    class="relative flex justify-between md:justify-start md:flex-col w-full md:w-[200px] lg:w-[320px] p-2 md:p-4 lg:p-8"
+    class="sticky top-0 z-30 w-full bg-white border-b border-slate-200 md:h-screen md:w-64 lg:w-72 md:shrink-0 md:border-b-0 md:border-r md:flex md:flex-col"
   >
     <Nav />
-  </nav>
-  <main
-    id="main-container"
-    class="relative flex flex-col mt-2 md:my-4 pt-8 pb-2 px-8 gap-6 rounded-3xl outline outline-1 outline-secondary bg-white h-[89vh] md:h-auto"
-  >
-    <header id="header" class="flex flex-col gap-4 md:gap-0">
-      <Header />
+  </aside>
+
+  <div class="flex-1 min-w-0 flex flex-col min-h-screen">
+    <header
+      id="header"
+      class="md:sticky md:top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-4"
+    >
+      <div class="max-w-7xl mx-auto">
+        <Header />
+      </div>
     </header>
-    <div
-      id="content-container"
-      class="lg:w-[720px] xl:w-[1000px] 2xl:w-[1200px] flex flex-col gap-6 md:max-h-[750px] overflow-y-auto"
-    >
-      <RouterView />
-    </div>
-    <footer
-      class="absolute bottom-1 left-1/2 -translate-x-1/2 w-[calc(100%-20px)] flex justify-center p-2 rounded-3xl bg-white"
-    >
-      <Footer />
+
+    <main id="main-container" class="flex-1 px-4 sm:px-6 lg:px-8 py-6">
+      <div id="content-container" class="max-w-7xl mx-auto flex flex-col gap-6">
+        <RouterView />
+      </div>
+    </main>
+
+    <footer class="border-t border-slate-200 bg-white px-4 sm:px-6 lg:px-8 py-3">
+      <div class="max-w-7xl mx-auto flex justify-center">
+        <Footer />
+      </div>
     </footer>
-  </main>
+  </div>
 </template>
 
 <style scoped></style>

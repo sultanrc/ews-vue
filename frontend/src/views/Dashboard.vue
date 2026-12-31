@@ -1,427 +1,856 @@
-<script setup>
-import { ref, onMounted, computed } from 'vue'
-import { Chart, registerables } from 'chart.js'
+<script setup lang="ts">
+import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
+import { Chart, registerables, type ChartData, type ChartOptions } from 'chart.js'
 import { Line } from 'vue-chartjs'
+import {
+  HUM_THRESHOLD,
+  TEMP_THRESHOLD,
+  getOverallStatus,
+  type LatestSensorSummary,
+  type SensorReading,
+} from '@/types/sensor'
+
 Chart.register(...registerables)
 
-// State untuk data sensor
-const sensorData = ref([])
+const API_URL = 'http://localhost:3000/api/sensor-data'
+const POLL_INTERVAL_MS = 5000
 
-// Fetch data dari backend
-const fetchData = async () => {
+const sensorData = ref<SensorReading[]>([])
+const loading = ref<boolean>(true)
+const refreshing = ref<boolean>(false)
+const error = ref<string | null>(null)
+const lastSyncTime = ref<string>('')
+let intervalId: ReturnType<typeof setInterval> | null = null
+
+const fetchData = async (isManual = false): Promise<void> => {
+  if (isManual) refreshing.value = true
+
   try {
-    const response = await fetch('http://localhost:3000/api/sensor-data')
-    const data = await response.json()
-
-    // Log data untuk debugging
-    console.log('Fetched Data:', data)
-
-    if (data && Array.isArray(data) && data.length > 0) {
-      // Ambil 10 data terakhir
-      sensorData.value = data.slice(-10)
-
-      console.log('Processed Sensor Data:', sensorData.value)
-    } else {
-      console.error('Invalid data format')
+    const response = await fetch(API_URL)
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} — Failed to connect to telemetry API`)
     }
-  } catch (error) {
-    console.error('Error fetching sensor data:', error)
+
+    const data: unknown = await response.json()
+    if (Array.isArray(data) && data.length > 0) {
+      sensorData.value = (data as SensorReading[]).slice(-10)
+      error.value = null
+      lastSyncTime.value = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    } else {
+      error.value = 'No sensor readings available from server.'
+    }
+  } catch (err: unknown) {
+    error.value = err instanceof Error ? err.message : 'Unable to fetch sensor telemetry.'
+  } finally {
+    loading.value = false
+    refreshing.value = false
   }
 }
 
-// Konfigurasi Chart Temperature
-const temperatureChartData = computed(() => ({
-  labels: sensorData.value.map((item) => `${item.time}`),
+const latestData = computed<LatestSensorSummary | null>(() => {
+  if (sensorData.value.length === 0) return null
+  const lastData = sensorData.value[sensorData.value.length - 1]
+  return {
+    temperature: lastData.temp,
+    humidity: lastData.hum,
+    date: lastData.date,
+    time: lastData.time,
+    fire: lastData.fa,
+    fireStatus: lastData.fa ? 'DANGER' : 'SAFE',
+    tempExceeded: lastData.temp > TEMP_THRESHOLD,
+    humExceeded: lastData.hum > HUM_THRESHOLD,
+    overallStatus: getOverallStatus(lastData),
+  }
+})
+
+const tempStats = computed(() => {
+  if (sensorData.value.length === 0) return null
+  const values = sensorData.value.map((d) => d.temp)
+  const sum = values.reduce((acc, v) => acc + v, 0)
+  return {
+    min: Math.min(...values),
+    max: Math.max(...values),
+    avg: Number((sum / values.length).toFixed(1)),
+  }
+})
+
+const humStats = computed(() => {
+  if (sensorData.value.length === 0) return null
+  const values = sensorData.value.map((d) => d.hum)
+  const sum = values.reduce((acc, v) => acc + v, 0)
+  return {
+    min: Math.min(...values),
+    max: Math.max(...values),
+    avg: Number((sum / values.length).toFixed(1)),
+  }
+})
+
+const tempProgressPercent = computed<number>(() => {
+  if (!latestData.value) return 0
+  return Math.max(0, Math.min((latestData.value.temperature / TEMP_THRESHOLD) * 100, 100))
+})
+
+const humProgressPercent = computed<number>(() => {
+  if (!latestData.value) return 0
+  return Math.max(0, Math.min((latestData.value.humidity / HUM_THRESHOLD) * 100, 100))
+})
+
+// Gauge circumference for r=16 is ~100.53 (using 100 dasharray)
+const tempGaugeOffset = computed<number>(() => 100 - tempProgressPercent.value)
+const humGaugeOffset = computed<number>(() => 100 - humProgressPercent.value)
+
+const activeAlertReasons = computed<string[]>(() => {
+  if (!latestData.value) return []
+  const reasons: string[] = []
+  if (latestData.value.fire) reasons.push('Fire anomaly detected')
+  if (latestData.value.tempExceeded) {
+    reasons.push(`Temperature ${latestData.value.temperature}°C exceeds ${TEMP_THRESHOLD}°C limit`)
+  }
+  if (latestData.value.humExceeded) {
+    reasons.push(`Humidity ${latestData.value.humidity}% exceeds ${HUM_THRESHOLD}% limit`)
+  }
+  return reasons
+})
+
+const temperatureChartData = computed<ChartData<'line'>>(() => ({
+  labels: sensorData.value.map((item) => item.time),
   datasets: [
     {
       label: 'Temperature (°C)',
       data: sensorData.value.map((item) => item.temp),
-      borderColor: 'rgb(255, 99, 132)',
-      borderWidth: 2,
+      borderColor: '#b50713',
+      backgroundColor: 'rgba(181, 7, 19, 0.10)',
+      fill: true,
+      borderWidth: 2.5,
       pointStyle: 'circle',
-      pointBorderColor: 'rgb(255, 99, 132)',
-      pointBackgroundColor: 'rgb(255, 255, 255)',
-      pointRadius: 6,
-      pointHoverRadius: 8,
-      tension: 0.4,
+      pointBorderColor: '#b50713',
+      pointBackgroundColor: '#ffffff',
+      pointBorderWidth: 2,
+      pointRadius: 4,
+      pointHoverRadius: 6,
+      tension: 0.35,
+    },
+    {
+      label: `Threshold (${TEMP_THRESHOLD}°C)`,
+      data: sensorData.value.map(() => TEMP_THRESHOLD),
+      borderColor: 'rgba(220, 38, 38, 0.45)',
+      borderDash: [6, 6],
+      borderWidth: 1.5,
+      pointRadius: 0,
+      pointHoverRadius: 0,
+      fill: false,
     },
   ],
 }))
 
-const temperatureChartOptions = {
+const temperatureChartOptions: ChartOptions<'line'> = {
   responsive: true,
-  maintainAspectRatio: true,
+  maintainAspectRatio: false,
+  interaction: {
+    mode: 'index',
+    intersect: false,
+  },
   plugins: {
     legend: {
-      display: false,
+      display: true,
+      position: 'top',
+      align: 'end',
+      labels: {
+        usePointStyle: true,
+        boxWidth: 8,
+        color: '#475569',
+        font: { size: 11, weight: 600 },
+      },
+    },
+    tooltip: {
+      backgroundColor: '#0f172a',
+      titleColor: '#f8fafc',
+      bodyColor: '#e2e8f0',
+      padding: 10,
+      cornerRadius: 8,
     },
   },
   scales: {
+    x: {
+      grid: { display: false },
+      ticks: { color: '#64748b', font: { size: 11 }, maxRotation: 0, autoSkip: true },
+    },
     y: {
       beginAtZero: false,
-      suggestedMin: 20,
-      suggestedMax: 40,
+      suggestedMin: 18,
+      suggestedMax: 42,
+      grid: { color: '#e2e8f0' },
+      ticks: { color: '#64748b', font: { size: 11 } },
       title: {
         display: true,
-        text: 'Temp (°C)',
+        text: '°C',
+        color: '#64748b',
+        font: { size: 11, weight: 600 },
       },
     },
   },
 }
 
-// Konfigurasi Chart Humidity
-const humidityChartData = computed(() => ({
-  labels: sensorData.value.map((item) => `${item.time}`),
+const humidityChartData = computed<ChartData<'line'>>(() => ({
+  labels: sensorData.value.map((item) => item.time),
   datasets: [
     {
       label: 'Humidity (%)',
       data: sensorData.value.map((item) => item.hum),
-      borderColor: 'rgb(54, 162, 235)',
-      borderWidth: 2,
+      borderColor: '#0284c7',
+      backgroundColor: 'rgba(2, 132, 199, 0.10)',
+      fill: true,
+      borderWidth: 2.5,
       pointStyle: 'circle',
-      pointBorderColor: 'rgb(54, 162, 235)',
-      pointBackgroundColor: 'rgb(255, 255, 255)',
-      pointRadius: 6,
-      pointHoverRadius: 8,
-      tension: 0.4,
+      pointBorderColor: '#0284c7',
+      pointBackgroundColor: '#ffffff',
+      pointBorderWidth: 2,
+      pointRadius: 4,
+      pointHoverRadius: 6,
+      tension: 0.35,
+    },
+    {
+      label: `Threshold (${HUM_THRESHOLD}%)`,
+      data: sensorData.value.map(() => HUM_THRESHOLD),
+      borderColor: 'rgba(217, 119, 6, 0.55)',
+      borderDash: [6, 6],
+      borderWidth: 1.5,
+      pointRadius: 0,
+      pointHoverRadius: 0,
+      fill: false,
     },
   ],
 }))
 
-const humidityChartOptions = {
+const humidityChartOptions: ChartOptions<'line'> = {
   responsive: true,
-  maintainAspectRatio: true,
+  maintainAspectRatio: false,
+  interaction: {
+    mode: 'index',
+    intersect: false,
+  },
   plugins: {
     legend: {
-      display: false,
+      display: true,
+      position: 'top',
+      align: 'end',
+      labels: {
+        usePointStyle: true,
+        boxWidth: 8,
+        color: '#475569',
+        font: { size: 11, weight: 600 },
+      },
+    },
+    tooltip: {
+      backgroundColor: '#0f172a',
+      titleColor: '#f8fafc',
+      bodyColor: '#e2e8f0',
+      padding: 10,
+      cornerRadius: 8,
     },
   },
   scales: {
+    x: {
+      grid: { display: false },
+      ticks: { color: '#64748b', font: { size: 11 }, maxRotation: 0, autoSkip: true },
+    },
     y: {
       beginAtZero: false,
       suggestedMin: 40,
-      suggestedMax: 80,
+      suggestedMax: 120,
+      grid: { color: '#e2e8f0' },
+      ticks: { color: '#64748b', font: { size: 11 } },
       title: {
         display: true,
-        text: 'Hum (%)',
+        text: '% RH',
+        color: '#64748b',
+        font: { size: 11, weight: 600 },
       },
     },
   },
 }
 
-// Latest Data Computation
-const latestData = computed(() => {
-  if (sensorData.value.length > 0) {
-    const lastData = sensorData.value[sensorData.value.length - 1]
-    return {
-      temperature: lastData.temp,
-      humidity: lastData.hum,
-      date: lastData.date,
-      time: lastData.time,
-      fire: lastData.fa,
-    }
-  }
-  return null
-})
-
-const calculateTempOffset = computed(() => {
-  if (latestData.value) {
-    const temp = latestData.value.temperature
-
-    // Total keliling lingkaran (misal 100)
-    const totalCircle = 100
-
-    // Perhitungan offset
-    const offset = totalCircle - (temp / 30) * totalCircle
-
-    // Pastikan offset tidak kurang dari 0 atau lebih dari 100
-    return Math.max(0, Math.min(offset, 100))
-  }
-  return 100 // Default jika tidak ada data
-})
-
-const calculateHumOffset = computed(() => {
-  if (latestData.value) {
-    const hum = latestData.value.humidity
-
-    // Total keliling lingkaran (misal 100)
-    const totalCircle = 100
-
-    // Perhitungan offset
-    const offset = totalCircle - (hum / 80) * totalCircle
-
-    // Pastikan offset tidak kurang dari 0 atau lebih dari 100
-    return Math.max(0, Math.min(offset, 100))
-  }
-  return 100 // Default jika tidak ada data
-})
-
-// Panggil fetchData saat komponen dimuat
 onMounted(() => {
   fetchData()
 
-  const intervalId = setInterval(async () => {
+  intervalId = setInterval(async () => {
     try {
       await fetchData()
-      // Optional: Tambahkan transisi atau animasi ringan
-      nextTick(() => {
-        // Pastikan rendering smooth
-      })
-    } catch (error) {
-      console.error('Refresh failed:', error)
+      await nextTick()
+    } catch (err) {
+      console.error('Refresh failed:', err)
     }
-  }, 5000)
+  }, POLL_INTERVAL_MS)
+})
 
-  // Membersihkan interval saat komponen di-unmount
-  return () => clearInterval(intervalId)
+onUnmounted(() => {
+  if (intervalId !== null) {
+    clearInterval(intervalId)
+    intervalId = null
+  }
 })
 </script>
 
 <template>
-  <section id="current" class="flex gap-4">
+  <div class="flex flex-col gap-6">
+    <!-- Connection Error Banner -->
     <div
-      class="relative w-1/2 md:w-1/3 px-10 flex flex-col py-4 md:py-0 gap-2 md:gap-6 items-center justify-center rounded-3xl bg-primary"
+      v-if="error"
+      role="alert"
+      class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-red-300 bg-red-50 px-5 py-4 text-red-900"
     >
-      <h2 class="font-medium">Current Temperature</h2>
-      <svg
-        width="40"
-        height="44"
-        viewBox="0 0 46 50"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        class="absolute scale-75 xl:scale-100 left-6 md:left-16 lg:left-12 xl:left-20 top-14"
-      >
-        <path
-          d="M13 34.9995C11.6193 34.9995 10.5 36.1187 10.5 37.4995C10.5 38.8802 11.6193 39.9995 13 39.9995C14.3807 39.9995 15.5 38.8802 15.5 37.4995C15.5 36.1187 14.3807 34.9995 13 34.9995ZM13 34.9995L13.0177 25M13 37.4995L13.0177 37.5173M43 7.5C43 10.2614 40.7615 12.5 38 12.5C35.2385 12.5 33 10.2614 33 7.5C33 4.73857 35.2385 2.5 38 2.5C40.7615 2.5 43 4.73857 43 7.5ZM23 37.4995C23 43.0225 18.5228 47.4995 13 47.4995C7.47715 47.4995 3 43.0225 3 37.4995C3 34.9635 3.9441 32.6478 5.5 30.885V10C5.5 5.85788 8.85788 2.5 13 2.5C17.1421 2.5 20.5 5.85788 20.5 10V30.885C22.056 32.6478 23 34.9635 23 37.4995Z"
-          stroke="#B50713"
-          stroke-width="5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
-
-      <div class="relative w-32 h-32">
-        <svg class="w-full h-full scale-75 lg:scale-100" viewBox="0 0 36 36">
-          <circle
-            class="text-gray-300 stroke-current"
-            stroke-width="4"
-            cx="18"
-            cy="18"
-            r="16"
-            fill="none"
-          />
-          <circle
-            class="text-temp stroke-current"
-            stroke-width="4"
-            stroke-dasharray="100"
-            :stroke-dashoffset="calculateTempOffset"
-            cx="18"
-            cy="18"
-            r="16"
-            fill="none"
-            transform="rotate(90 18 18)"
-          />
-        </svg>
-        <div class="absolute inset-0 flex items-center justify-center">
-          <span class="text-xl font-bold" v-if="latestData">{{ latestData.temperature }} °C</span>
-          <span v-else>Loading...</span>
+      <div class="flex items-start gap-3">
+        <span
+          class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold"
+          >!</span
+        >
+        <div>
+          <p class="text-sm font-semibold">Telemetry Connection Error</p>
+          <p class="text-xs text-red-700 mt-0.5">{{ error }}</p>
         </div>
       </div>
-      <span class="text-center text-xs text-neutral-400"
-        >Ensure that the server room temperature remains below 30°C at all times.</span
+      <button
+        type="button"
+        @click="fetchData(true)"
+        class="self-start sm:self-auto rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 transition-colors cursor-pointer"
       >
+        Retry Connection
+      </button>
     </div>
-    <div
-      class="relative w-1/2 md:w-1/3 px-10 flex flex-col gap-2 md:gap-6 items-center justify-center rounded-3xl bg-primary"
+
+    <!-- System Status Banner -->
+    <section
+      aria-label="System status summary"
+      class="rounded-2xl border px-5 py-4 shadow-2xs transition-colors"
+      :class="{
+        'bg-red-600 border-red-700 text-white': latestData?.overallStatus === 'DANGER',
+        'bg-amber-50 border-amber-300 text-amber-950': latestData?.overallStatus === 'WARNING',
+        'bg-emerald-50 border-emerald-200 text-emerald-950': latestData?.overallStatus === 'SAFE',
+        'bg-white border-slate-200 text-slate-800': !latestData,
+      }"
     >
-      <h2 class="font-medium">Current Humidity</h2>
-      <svg
-        width="36"
-        height="36"
-        viewBox="0 0 36 36"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        class="absolute scale-75 xl:scale-100 left-6 md:left-16 lg:left-12 xl:left-20 top-14"
-      >
-        <path
-          d="M18 36C22.6422 36 25.2 33.57 25.2 29.1601C25.2 23.3228 19.3734 18.5925 19.125 18.3945C18.8057 18.1389 18.409 17.9997 18 17.9997C17.591 17.9997 17.1943 18.1389 16.875 18.3945C16.6266 18.5925 10.8 23.3228 10.8 29.1601C10.8 33.57 13.3578 36 18 36ZM18 22.2501C19.9974 24.0413 21.2766 26.4968 21.6 29.1601C21.6 31.1617 20.997 32.4001 18 32.4001C15.003 32.4001 14.4 31.1617 14.4 29.1601C14.7234 26.4968 16.0026 24.0413 18 22.2501ZM8.325 0.394868C8.00575 0.139267 7.60897 0 7.2 0C6.79103 0 6.39425 0.139267 6.075 0.394868C5.8266 0.592865 0 5.32317 0 11.1605C0 15.5704 2.5578 18.0003 7.2 18.0003C11.8422 18.0003 14.4 15.5704 14.4 11.1605C14.4 5.32317 8.5734 0.592865 8.325 0.394868ZM7.2 14.4004C4.203 14.4004 3.6 13.162 3.6 11.1605C3.9234 8.49711 5.20263 6.04169 7.2 4.2504C9.19737 6.04169 10.4766 8.49711 10.8 11.1605C10.8 13.162 10.197 14.4004 7.2 14.4004ZM29.925 0.394868C29.6057 0.139267 29.209 0 28.8 0C28.391 0 27.9943 0.139267 27.675 0.394868C27.4266 0.592865 21.6 5.32317 21.6 11.1605C21.6 15.5704 24.1578 18.0003 28.8 18.0003C33.4422 18.0003 36 15.5704 36 11.1605C36 5.32317 30.1734 0.592865 29.925 0.394868ZM28.8 14.4004C25.803 14.4004 25.2 13.162 25.2 11.1605C25.5234 8.49711 26.8026 6.04169 28.8 4.2504C30.7974 6.04169 32.0766 8.49711 32.4 11.1605C32.4 13.162 31.797 14.4004 28.8 14.4004Z"
-          fill="#3176AB"
-        />
-      </svg>
-      <div class="relative w-32 h-32">
-        <!-- Lingkaran Background -->
-        <svg class="w-full h-full scale-75 lg:scale-100" viewBox="0 0 36 36">
-          <circle
-            class="text-gray-300 stroke-current"
-            stroke-width="4"
-            cx="18"
-            cy="18"
-            r="16"
-            fill="none"
-          />
-          <!-- Lingkaran Progress -->
-          <circle
-            class="text-hum stroke-current"
-            stroke-width="4"
-            stroke-dasharray="100"
-            :stroke-dashoffset="calculateHumOffset"
-            cx="18"
-            cy="18"
-            r="16"
-            fill="none"
-            transform="rotate(90 18 18)"
-          />
-        </svg>
-        <!-- Text Suhu -->
-        <div class="absolute inset-0 flex items-center justify-center">
-          <span class="text-xl font-bold" v-if="latestData">{{ latestData.humidity }} %</span>
-          <span v-else>Loading...</span>
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-3.5">
+          <!-- Pulsing Beacon -->
+          <span class="relative flex h-3.5 w-3.5 shrink-0 mt-1 sm:mt-0">
+            <span
+              class="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
+              :class="{
+                'bg-white': latestData?.overallStatus === 'DANGER',
+                'bg-amber-500': latestData?.overallStatus === 'WARNING',
+                'bg-emerald-500': latestData?.overallStatus === 'SAFE',
+                'bg-slate-400': !latestData,
+              }"
+            ></span>
+            <span
+              class="relative inline-flex rounded-full h-3.5 w-3.5"
+              :class="{
+                'bg-white': latestData?.overallStatus === 'DANGER',
+                'bg-amber-600': latestData?.overallStatus === 'WARNING',
+                'bg-emerald-600': latestData?.overallStatus === 'SAFE',
+                'bg-slate-400': !latestData,
+              }"
+            ></span>
+          </span>
+
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider"
+                :class="{
+                  'bg-white text-red-700': latestData?.overallStatus === 'DANGER',
+                  'bg-amber-600 text-white': latestData?.overallStatus === 'WARNING',
+                  'bg-emerald-600 text-white': latestData?.overallStatus === 'SAFE',
+                  'bg-slate-200 text-slate-700': !latestData,
+                }"
+              >
+                {{
+                  latestData?.overallStatus === 'DANGER'
+                    ? 'CRITICAL / DANGER'
+                    : latestData?.overallStatus === 'WARNING'
+                      ? 'THRESHOLD WARNING'
+                      : latestData?.overallStatus === 'SAFE'
+                        ? 'NORMAL / SAFE'
+                        : 'CONNECTING'
+                }}
+              </span>
+              <h2 class="text-sm sm:text-base font-bold">
+                {{
+                  latestData?.overallStatus === 'DANGER'
+                    ? 'Fire Anomaly Detected in Server Room!'
+                    : latestData?.overallStatus === 'WARNING'
+                      ? 'Environmental Threshold Exceeded'
+                      : latestData?.overallStatus === 'SAFE'
+                        ? 'All Server Room Parameters Within Safe Limits'
+                        : 'Initializing Live Telemetry Feed...'
+                }}
+              </h2>
+            </div>
+
+            <p
+              v-if="activeAlertReasons.length > 0"
+              class="mt-1 text-xs font-medium"
+              :class="
+                latestData?.overallStatus === 'DANGER' ? 'text-red-100' : 'text-amber-800'
+              "
+            >
+              {{ activeAlertReasons.join(' • ') }}
+            </p>
+            <p v-else-if="latestData" class="mt-1 text-xs text-emerald-800">
+              Latest sensor packet recorded on
+              <span class="font-semibold tabular-nums"
+                >{{ latestData.date }} at {{ latestData.time }}</span
+              >
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div
+            class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium tabular-nums"
+            :class="
+              latestData?.overallStatus === 'DANGER'
+                ? 'bg-red-700/70 text-red-50 border border-red-500/50'
+                : 'bg-white/80 text-slate-700 border border-slate-200/80'
+            "
+          >
+            <span>Auto-sync 5s</span>
+            <span v-if="lastSyncTime" class="opacity-60">•</span>
+            <span v-if="lastSyncTime">{{ lastSyncTime }}</span>
+          </div>
+
+          <button
+            type="button"
+            @click="fetchData(true)"
+            :disabled="refreshing"
+            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            :class="
+              latestData?.overallStatus === 'DANGER'
+                ? 'bg-white text-red-700 hover:bg-red-50'
+                : 'bg-slate-900 text-white hover:bg-slate-800'
+            "
+          >
+            <svg
+              class="h-3.5 w-3.5"
+              :class="{ 'animate-spin': refreshing }"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="2.2"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
-      <span class="text-center text-xs text-neutral-400"
-        >Ensure that the server room humidity remains below 80% at all times.</span
-      >
-    </div>
-    <div
-      class="hidden relative w-1/3 md:flex flex-col gap-4 p-4 items-center justify-center rounded-3xl bg-primary"
-    >
-      <svg
-        width="30"
-        height="37"
-        viewBox="0 0 30 37"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        class="absolute scale-75 xl:scale-100 md:left-16 lg:left-10 xl:left-[70px] top-14"
-      >
-        <path
-          d="M16.922 35.969C22.2621 34.8203 29.1667 30.6977 29.1667 20.0372C29.1667 10.3359 22.5498 3.87586 17.7917 0.907548C16.736 0.248868 15.5 1.1151 15.5 2.42568V5.77789C15.5 8.4213 14.4644 13.2464 11.5868 15.2533C10.1176 16.2779 8.53089 14.7444 8.35233 12.8738L8.20571 11.3377C8.03527 9.55204 6.34062 8.46803 5.01077 9.55676C2.62168 11.5126 0.125 14.9376 0.125 20.0372C0.125 33.0742 9.16019 36.3335 13.6777 36.3335C13.9405 36.3335 14.2167 36.3251 14.5042 36.3073C12.2735 36.1027 8.66667 34.6173 8.66667 29.8144C8.66667 26.0573 11.2207 23.5156 13.1613 22.2801C13.6832 21.9477 14.2941 22.3793 14.2941 23.0305V24.1107C14.2941 24.9373 14.592 26.2296 15.3011 27.1142C16.1037 28.1152 17.2816 27.0666 17.3766 25.75C17.4067 25.3348 17.7958 25.0701 18.131 25.2803C19.2266 25.9675 20.625 27.4352 20.625 29.8144C20.625 33.569 18.6963 35.2962 16.922 35.969Z"
-          fill="url(#paint0_linear_71_885)"
-        />
-        <defs>
-          <linearGradient
-            id="paint0_linear_71_885"
-            x1="14.6458"
-            y1="0.681793"
-            x2="14.6458"
-            y2="36.3335"
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop offset="0.37" stop-color="#FF7B00" />
-            <stop offset="1" stop-color="#95CC14" />
-          </linearGradient>
-        </defs>
-      </svg>
-      <h2 class="font-medium">Fire Anomaly Status</h2>
-      <div
-        class="flex w-32 h-32 items-center justify-center rounded-full text-white scale-75 lg:scale-100"
-        :class="latestData && (latestData.fire ? 'bg-danger text-2xl' : 'bg-safe text-4xl ')"
-      >
-        <span class="font-bold" v-if="latestData">
-          {{ latestData.fire ? 'DANGER' : 'SAFE' }}
-        </span>
-        <span v-else>Loading...</span>
-      </div>
-      <span class="text-center text-xs text-neutral-400"
-        >This system detects fire using a sensor and displays the fire status in real-time. If fire
-        is detected, a visual alert will be triggered.</span
-      >
-    </div>
-  </section>
+    </section>
 
-  <section id="current" class="flex md:hidden">
-    <div
-      class="relative w-full flex flex-col gap-1 p-4 items-center justify-center rounded-3xl bg-primary"
+    <!-- Primary KPI Cards -->
+    <section
+      id="current"
+      aria-label="Current sensor metrics"
+      class="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-6"
     >
-      <svg
-        width="30"
-        height="37"
-        viewBox="0 0 30 37"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        class="absolute scale-75 xl:scale-100 md:left-16 lg:left-10 xl:left-[70px] top-14"
+      <!-- Temperature Card -->
+      <article
+        class="flex flex-col justify-between rounded-2xl bg-white border p-5 shadow-2xs transition-all"
+        :class="
+          latestData?.tempExceeded ? 'border-red-300 ring-1 ring-red-200' : 'border-slate-200'
+        "
       >
-        <path
-          d="M16.922 35.969C22.2621 34.8203 29.1667 30.6977 29.1667 20.0372C29.1667 10.3359 22.5498 3.87586 17.7917 0.907548C16.736 0.248868 15.5 1.1151 15.5 2.42568V5.77789C15.5 8.4213 14.4644 13.2464 11.5868 15.2533C10.1176 16.2779 8.53089 14.7444 8.35233 12.8738L8.20571 11.3377C8.03527 9.55204 6.34062 8.46803 5.01077 9.55676C2.62168 11.5126 0.125 14.9376 0.125 20.0372C0.125 33.0742 9.16019 36.3335 13.6777 36.3335C13.9405 36.3335 14.2167 36.3251 14.5042 36.3073C12.2735 36.1027 8.66667 34.6173 8.66667 29.8144C8.66667 26.0573 11.2207 23.5156 13.1613 22.2801C13.6832 21.9477 14.2941 22.3793 14.2941 23.0305V24.1107C14.2941 24.9373 14.592 26.2296 15.3011 27.1142C16.1037 28.1152 17.2816 27.0666 17.3766 25.75C17.4067 25.3348 17.7958 25.0701 18.131 25.2803C19.2266 25.9675 20.625 27.4352 20.625 29.8144C20.625 33.569 18.6963 35.2962 16.922 35.969Z"
-          fill="url(#paint0_linear_71_885)"
-        />
-        <defs>
-          <linearGradient
-            id="paint0_linear_71_885"
-            x1="14.6458"
-            y1="0.681793"
-            x2="14.6458"
-            y2="36.3335"
-            gradientUnits="userSpaceOnUse"
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span
+              class="flex h-10 w-10 items-center justify-center rounded-xl border"
+              :class="
+                latestData?.tempExceeded
+                  ? 'bg-red-50 border-red-200 text-red-600'
+                  : 'bg-rose-50 border-rose-100 text-temp'
+              "
+            >
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0Z"
+                />
+              </svg>
+            </span>
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">Temperature</h3>
+              <p class="text-xs text-slate-500">Limit ≤ {{ TEMP_THRESHOLD }}°C</p>
+            </div>
+          </div>
+
+          <span
+            v-if="latestData"
+            class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+            :class="
+              latestData.tempExceeded
+                ? 'bg-red-100 text-red-700 border border-red-200'
+                : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+            "
           >
-            <stop offset="0.37" stop-color="#FF7B00" />
-            <stop offset="1" stop-color="#95CC14" />
-          </linearGradient>
-        </defs>
-      </svg>
-      <h2 class="font-medium">Fire Anomaly Status</h2>
-      <div
-        class="flex w-32 h-32 items-center justify-center rounded-full text-white animated-gradient scale-75 lg:scale-100"
+            {{ latestData.tempExceeded ? 'HIGH' : 'NORMAL' }}
+          </span>
+        </div>
+
+        <div class="my-5 flex items-center justify-between gap-4">
+          <div>
+            <div v-if="latestData" class="flex items-baseline gap-1">
+              <span
+                class="text-4xl font-extrabold tracking-tight tabular-nums"
+                :class="latestData.tempExceeded ? 'text-red-600' : 'text-slate-900'"
+              >
+                {{ latestData.temperature }}
+              </span>
+              <span class="text-lg font-semibold text-slate-500">°C</span>
+            </div>
+            <div v-else class="h-10 w-24 animate-pulse rounded-lg bg-slate-200"></div>
+
+            <div
+              v-if="tempStats"
+              class="mt-2.5 flex items-center gap-3 text-[11px] font-medium text-slate-500 tabular-nums"
+            >
+              <span>Min <strong class="text-slate-700">{{ tempStats.min }}°</strong></span>
+              <span>Avg <strong class="text-slate-700">{{ tempStats.avg }}°</strong></span>
+              <span>Max <strong class="text-slate-700">{{ tempStats.max }}°</strong></span>
+            </div>
+          </div>
+
+          <div class="relative h-20 w-20 shrink-0">
+            <svg class="h-full w-full -rotate-90" viewBox="0 0 36 36">
+              <circle
+                class="text-slate-100 stroke-current"
+                stroke-width="3.5"
+                cx="18"
+                cy="18"
+                r="15.9155"
+                fill="none"
+              />
+              <circle
+                class="stroke-current transition-all duration-500"
+                :class="latestData?.tempExceeded ? 'text-red-600' : 'text-temp'"
+                stroke-width="3.5"
+                stroke-linecap="round"
+                stroke-dasharray="100"
+                :stroke-dashoffset="tempGaugeOffset"
+                cx="18"
+                cy="18"
+                r="15.9155"
+                fill="none"
+              />
+            </svg>
+            <div class="absolute inset-0 flex items-center justify-center">
+              <span class="text-xs font-bold text-slate-700 tabular-nums">
+                {{ latestData ? `${Math.round(tempProgressPercent)}%` : '—' }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <p class="border-t border-slate-100 pt-3 text-xs text-slate-500">
+          Keep server room temperature strictly below {{ TEMP_THRESHOLD }}°C to prevent thermal
+          throttling.
+        </p>
+      </article>
+
+      <!-- Humidity Card -->
+      <article
+        class="flex flex-col justify-between rounded-2xl bg-white border p-5 shadow-2xs transition-all"
+        :class="
+          latestData?.humExceeded ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'
+        "
       >
-        <span class="text-4xl font-bold">SAFE</span>
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span
+              class="flex h-10 w-10 items-center justify-center rounded-xl border"
+              :class="
+                latestData?.humExceeded
+                  ? 'bg-amber-50 border-amber-200 text-amber-600'
+                  : 'bg-sky-50 border-sky-100 text-hum'
+              "
+            >
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"
+                />
+              </svg>
+            </span>
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">Relative Humidity</h3>
+              <p class="text-xs text-slate-500">Limit ≤ {{ HUM_THRESHOLD }}%</p>
+            </div>
+          </div>
+
+          <span
+            v-if="latestData"
+            class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+            :class="
+              latestData.humExceeded
+                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+            "
+          >
+            {{ latestData.humExceeded ? 'HIGH' : 'NORMAL' }}
+          </span>
+        </div>
+
+        <div class="my-5 flex items-center justify-between gap-4">
+          <div>
+            <div v-if="latestData" class="flex items-baseline gap-1">
+              <span
+                class="text-4xl font-extrabold tracking-tight tabular-nums"
+                :class="latestData.humExceeded ? 'text-amber-700' : 'text-slate-900'"
+              >
+                {{ latestData.humidity }}
+              </span>
+              <span class="text-lg font-semibold text-slate-500">%</span>
+            </div>
+            <div v-else class="h-10 w-24 animate-pulse rounded-lg bg-slate-200"></div>
+
+            <div
+              v-if="humStats"
+              class="mt-2.5 flex items-center gap-3 text-[11px] font-medium text-slate-500 tabular-nums"
+            >
+              <span>Min <strong class="text-slate-700">{{ humStats.min }}%</strong></span>
+              <span>Avg <strong class="text-slate-700">{{ humStats.avg }}%</strong></span>
+              <span>Max <strong class="text-slate-700">{{ humStats.max }}%</strong></span>
+            </div>
+          </div>
+
+          <div class="relative h-20 w-20 shrink-0">
+            <svg class="h-full w-full -rotate-90" viewBox="0 0 36 36">
+              <circle
+                class="text-slate-100 stroke-current"
+                stroke-width="3.5"
+                cx="18"
+                cy="18"
+                r="15.9155"
+                fill="none"
+              />
+              <circle
+                class="stroke-current transition-all duration-500"
+                :class="latestData?.humExceeded ? 'text-amber-500' : 'text-hum'"
+                stroke-width="3.5"
+                stroke-linecap="round"
+                stroke-dasharray="100"
+                :stroke-dashoffset="humGaugeOffset"
+                cx="18"
+                cy="18"
+                r="15.9155"
+                fill="none"
+              />
+            </svg>
+            <div class="absolute inset-0 flex items-center justify-center">
+              <span class="text-xs font-bold text-slate-700 tabular-nums">
+                {{ latestData ? `${Math.round(humProgressPercent)}%` : '—' }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <p class="border-t border-slate-100 pt-3 text-xs text-slate-500">
+          Keep humidity below {{ HUM_THRESHOLD }}% to prevent condensation and hardware corrosion.
+        </p>
+      </article>
+
+      <!-- Fire Anomaly Status Card -->
+      <article
+        class="flex flex-col justify-between rounded-2xl border p-5 shadow-2xs transition-all"
+        :class="
+          latestData?.fire
+            ? 'bg-red-50 border-red-400 ring-2 ring-red-200'
+            : 'bg-white border-slate-200'
+        "
+      >
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span
+              class="flex h-10 w-10 items-center justify-center rounded-xl border"
+              :class="
+                latestData?.fire
+                  ? 'bg-red-600 border-red-700 text-white'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+              "
+            >
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 2c.5 4-2 6.5-2 9.5a4 4 0 0 0 8 0c0-3.5-2.5-6-6-9.5Z"
+                />
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M8.5 14.5A3.5 3.5 0 0 0 12 18"
+                />
+              </svg>
+            </span>
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">Fire Anomaly</h3>
+              <p class="text-xs text-slate-500">IR Flame Sensor</p>
+            </div>
+          </div>
+
+          <span
+            v-if="latestData"
+            class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+            :class="
+              latestData.fire
+                ? 'bg-red-600 text-white'
+                : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+            "
+          >
+            <span
+              class="h-1.5 w-1.5 rounded-full"
+              :class="latestData.fire ? 'bg-white animate-pulse' : 'bg-emerald-600'"
+            ></span>
+            {{ latestData.fire ? 'ALERT' : 'CLEAR' }}
+          </span>
+        </div>
+
+        <div class="my-5 flex items-center justify-between gap-4">
+          <div v-if="latestData" class="flex flex-col gap-2">
+            <div
+              class="inline-flex items-center gap-2.5 rounded-xl px-4 py-2.5 font-extrabold tracking-wider text-2xl shadow-xs"
+              :class="
+                latestData.fire
+                  ? 'bg-red-600 text-white animate-pulse'
+                  : 'bg-emerald-600 text-white'
+              "
+            >
+              <svg
+                v-if="!latestData.fire"
+                class="h-6 w-6 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+              <svg
+                v-else
+                class="h-6 w-6 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"
+                />
+              </svg>
+              <span>{{ latestData.fireStatus }}</span>
+            </div>
+            <span
+              class="text-xs font-medium"
+              :class="latestData.fire ? 'text-red-700' : 'text-slate-600'"
+            >
+              {{
+                latestData.fire
+                  ? 'Immediate response required — fire detected!'
+                  : 'No flame or fire anomaly detected.'
+              }}
+            </span>
+          </div>
+          <div v-else class="h-14 w-36 animate-pulse rounded-xl bg-slate-200"></div>
+        </div>
+
+        <p class="border-t border-slate-100 pt-3 text-xs text-slate-500">
+          Real-time optical flame detection triggers immediate visual &amp; email alerts on anomaly.
+        </p>
+      </article>
+    </section>
+
+    <!-- Real-Time Charts -->
+    <section
+      id="chart"
+      aria-label="Sensor trend charts"
+      class="grid grid-cols-1 xl:grid-cols-2 gap-6"
+    >
+      <!-- Temperature Chart Card -->
+      <div class="flex flex-col rounded-2xl bg-white border border-slate-200 p-5 shadow-2xs">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-900">Temperature Trend</h3>
+            <p class="text-xs text-slate-500">Last 10 readings (°C) vs threshold</p>
+          </div>
+          <span
+            v-if="latestData"
+            class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800 tabular-nums"
+          >
+            Now: {{ latestData.temperature }}°C
+          </span>
+        </div>
+
+        <div class="relative h-[260px] sm:h-[300px] w-full">
+          <Line
+            v-if="sensorData.length > 0"
+            :data="temperatureChartData"
+            :options="temperatureChartOptions"
+          />
+          <div
+            v-else-if="loading"
+            class="flex h-full items-center justify-center text-sm text-slate-400"
+          >
+            Loading temperature telemetry...
+          </div>
+          <div v-else class="flex h-full items-center justify-center text-sm text-slate-400">
+            No temperature data available.
+          </div>
+        </div>
       </div>
-      <span class="hidden md:flextext-center text-xs text-neutral-400"
-        >This system detects fire using a sensor and displays the fire status in real-time. If fire
-        is detected, a visual alert will be triggered.</span
-      >
-      <span class="flex md:hidden text-center text-xs text-neutral-400"
-        >This system displays the fire status in real-time.</span
-      >
-    </div>
-  </section>
-  <section id="chart" class="flex flex-col md:flex-row justify-between gap-6">
-    <div
-      class="md:w-1/2 flex flex-col h-[150px] 2xl:h-[360px] md:h-[300px] p-4 items-center justify-between bg-primary rounded-3xl"
-    >
-      <h2 class="font-medium">Temperature Chart</h2>
-      <Line
-        v-if="sensorData.length > 0"
-        :data="temperatureChartData"
-        :options="temperatureChartOptions"
-        class="w-full h-full scale-90"
-      />
-      <span v-else>Loading...</span>
-    </div>
-    <div
-      class="md:w-1/2 flex flex-col h-[150px] 2xl:h-[360px] md:h-[300px] p-4 items-center justify-between bg-primary rounded-3xl"
-    >
-      <h2 class="font-medium">Humidity Chart</h2>
-      <Line
-        v-if="sensorData.length > 0"
-        :data="humidityChartData"
-        :options="humidityChartOptions"
-        class="w-full h-full scale-90"
-      />
-      <span v-else>Loading...</span>
-    </div>
-  </section>
+
+      <!-- Humidity Chart Card -->
+      <div class="flex flex-col rounded-2xl bg-white border border-slate-200 p-5 shadow-2xs">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-900">Humidity Trend</h3>
+            <p class="text-xs text-slate-500">Last 10 readings (% RH) vs threshold</p>
+          </div>
+          <span
+            v-if="latestData"
+            class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800 tabular-nums"
+          >
+            Now: {{ latestData.humidity }}%
+          </span>
+        </div>
+
+        <div class="relative h-[260px] sm:h-[300px] w-full">
+          <Line
+            v-if="sensorData.length > 0"
+            :data="humidityChartData"
+            :options="humidityChartOptions"
+          />
+          <div
+            v-else-if="loading"
+            class="flex h-full items-center justify-center text-sm text-slate-400"
+          >
+            Loading humidity telemetry...
+          </div>
+          <div v-else class="flex h-full items-center justify-center text-sm text-slate-400">
+            No humidity data available.
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
 </template>
 
-<style scoped>
-@keyframes gradient-wave {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
-}
-
-.bg-safe {
-  background: radial-gradient(circle, #9cff8b, #5ea951);
-  background-size: 200% 200%;
-  animation: gradient-wave 2s infinite ease-in-out;
-}
-.bg-danger {
-  background: radial-gradient(circle, #fe5f77, #9c0f0f);
-  background-size: 200% 200%;
-  animation: gradient-wave 2s infinite ease-in-out;
-}
-</style>
+<style scoped></style>

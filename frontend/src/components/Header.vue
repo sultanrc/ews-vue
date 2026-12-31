@@ -1,45 +1,60 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
+interface PageMeta {
+  heading: string
+  description: string
+}
+
+type RouteName = 'dashboard' | 'table' | 'about'
+
 const route = useRoute()
 
-const pageData = {
+const pageData: Record<RouteName, PageMeta> = {
   dashboard: {
-    heading: 'Dashboard',
-    description: 'Overview of current temperature, humidity, and fire anomaly status.',
+    heading: 'Monitoring Dashboard',
+    description: 'Real-time server room temperature, humidity, and fire anomaly telemetry.',
   },
   table: {
-    heading: 'Table View',
-    description: 'View detailed data logs in a structured table format.',
+    heading: 'Telemetry Log & Reports',
+    description: 'Inspect historical sensor readings, filter anomalies, and export PDF audit logs.',
   },
   about: {
-    heading: 'About',
-    description: 'Information about this system and its development.',
+    heading: 'About EWS',
+    description: 'System architecture, sensor pipeline, and development team information.',
   },
 }
 
-const heading = computed(() => pageData[route.name]?.heading || 'Dashboard')
-const description = computed(() => pageData[route.name]?.description || '')
+const currentPage = computed<PageMeta>(() => {
+  const name =
+    typeof route.name === 'string' && route.name in pageData
+      ? (route.name as RouteName)
+      : 'dashboard'
+  return pageData[name]
+})
+
+const heading = computed<string>(() => currentPage.value.heading)
+const description = computed<string>(() => currentPage.value.description)
 </script>
 
 <template>
-  <div class="flex items-start justify-between">
-    <div class="flex flex-col gap-3">
-      <h1 id="heading" class="text-3xl md:text-4xl font-bold">{{ heading }}</h1>
-      <span id="description" class="hidden md:flex text-xs text-neutral-400">{{
-        description
-      }}</span>
+  <div class="flex items-center justify-between gap-4">
+    <div class="min-w-0">
+      <h1 id="heading" class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
+        {{ heading }}
+      </h1>
+      <p id="description" class="mt-0.5 text-xs sm:text-sm text-slate-500">
+        {{ description }}
+      </p>
     </div>
-    <div class="flex gap-4">
-      <img src="/images/petrochina.png" alt="" class="w-10 h-10" />
-      <img src="/images/skkmigas.png" alt="" class="w-14 h-10" />
+
+    <div class="flex items-center gap-3 shrink-0 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5">
+      <img src="/images/petrochina.png" alt="PetroChina" class="w-8 h-8 object-contain" />
+      <div class="h-6 w-px bg-slate-200" aria-hidden="true"></div>
+      <img src="/images/skkmigas.png" alt="SKK Migas" class="w-11 h-8 object-contain" />
     </div>
   </div>
-  <hr class="md:hidden" />
-  <span id="description" class="flex md:hidden mx-auto text-sm text-neutral-400">{{
-    description
-  }}</span>
 </template>
 
 <style scoped></style>
