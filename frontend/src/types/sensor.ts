@@ -17,6 +17,7 @@ export interface SensorReading {
 
 export type FireStatus = 'SAFE' | 'DANGER'
 export type OverallStatus = 'SAFE' | 'WARNING' | 'DANGER'
+export type DataSourceMode = 'live' | 'demo'
 
 export interface LatestSensorSummary {
   temperature: number

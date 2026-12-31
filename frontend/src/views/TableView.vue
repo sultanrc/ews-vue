@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import { useSensorData } from '@/composables/useSensorData'
 import {
   HUM_THRESHOLD,
   TEMP_THRESHOLD,
@@ -12,12 +13,10 @@ import {
 
 type StatusFilter = 'ALL' | OverallStatus
 
-const API_BASE_URL = 'http://localhost:3000/api'
 const pageSize = 10
 
-const allData = ref<SensorReading[]>([])
-const loading = ref<boolean>(true)
-const error = ref<string | null>(null)
+const { sensorReadings, dataSource, loading, refreshing, fetchSensorData } = useSensorData()
+
 const selectedDate = ref<string>('')
 const statusFilter = ref<StatusFilter>('ALL')
 const searchQuery = ref<string>('')
@@ -27,33 +26,12 @@ watch([searchQuery, selectedDate, statusFilter], () => {
   currentPage.value = 1
 })
 
-const fetchData = async (): Promise<void> => {
-  loading.value = true
-  error.value = null
-
-  try {
-    const response = await fetch(`${API_BASE_URL}/sensor-data`)
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} — Network response was not ok`)
-    }
-
-    const data: SensorReading[] = await response.json()
-    allData.value = data
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err)
-    error.value = 'Failed to fetch data: ' + message
-    console.error('Error fetching data:', err)
-  } finally {
-    loading.value = false
-  }
-}
-
 const filteredData = computed<SensorReading[]>(() => {
   const query = searchQuery.value.trim().toLowerCase()
   const dateFilter = selectedDate.value
   const activeStatus = statusFilter.value
 
-  return allData.value
+  return sensorReadings.value
     .filter((item) => {
       const itemStatus = getOverallStatus(item)
       const dateMatch = !dateFilter || item.date === dateFilter
@@ -160,6 +138,7 @@ const generatePDF = (): void => {
   const now = new Date()
   const printedAt = formatPrintTimestamp(now)
   const stats = summaryStats.value
+  const sourceLabel = dataSource.value === 'live' ? 'Live DB' : 'Demo Mode (Local)'
 
   // Top Header Banner
   doc.setFillColor(15, 23, 42) // slate-900
@@ -185,9 +164,13 @@ const generatePDF = (): void => {
 
   doc.setFontSize(8)
   doc.setTextColor(248, 250, 252)
-  const scopeLabel = selectedDate.value ? `Date Filter: ${selectedDate.value}` : 'Scope: All Dates'
+  const scopeLabel = selectedDate.value ? `Date: ${selectedDate.value}` : 'Scope: All Dates'
   const statusLabel = statusFilter.value !== 'ALL' ? ` | Status: ${statusFilter.value}` : ''
-  doc.text(`Printed at: ${printedAt}   |   ${scopeLabel}${statusLabel}`, marginX, 25.5)
+  doc.text(
+    `Printed at: ${printedAt}  |  Source: ${sourceLabel}  |  ${scopeLabel}${statusLabel}`,
+    marginX,
+    25.5,
+  )
 
   // Incident Summary Cards Section
   const summaryTop = 36
@@ -310,19 +293,16 @@ const generatePDF = (): void => {
       const rowItem = filteredData.value[data.row.index]
       if (!rowItem) return
 
-      // Temperature threshold highlight
       if (data.column.index === 3 && rowItem.temp > TEMP_THRESHOLD) {
         data.cell.styles.textColor = [181, 7, 19]
         data.cell.styles.fontStyle = 'bold'
       }
 
-      // Humidity threshold highlight
       if (data.column.index === 4 && rowItem.hum > HUM_THRESHOLD) {
         data.cell.styles.textColor = [180, 83, 9]
         data.cell.styles.fontStyle = 'bold'
       }
 
-      // Fire Anomaly column styling
       if (data.column.index === 5) {
         if (rowItem.fa) {
           data.cell.styles.fillColor = [254, 226, 226]
@@ -333,7 +313,6 @@ const generatePDF = (): void => {
         }
       }
 
-      // Overall Status column styling
       if (data.column.index === 6) {
         const overall = getOverallStatus(rowItem)
         data.cell.styles.fontStyle = 'bold'
@@ -363,7 +342,7 @@ const generatePDF = (): void => {
     doc.setFontSize(7.5)
     doc.setTextColor(100, 116, 139)
     doc.text(
-      `Early Warning System (EWS) Audit Report • Printed ${printedAt}`,
+      `Early Warning System (EWS) Audit Report • ${sourceLabel} • Printed ${printedAt}`,
       marginX,
       pageHeight - 7.5,
     )
@@ -377,7 +356,7 @@ const generatePDF = (): void => {
 }
 
 onMounted(() => {
-  fetchData()
+  void fetchSensorData()
 })
 </script>
 
@@ -525,12 +504,13 @@ onMounted(() => {
         <div class="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            @click="fetchData"
-            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            @click="fetchSensorData({ manual: true })"
+            :disabled="refreshing"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-60"
           >
             <svg
               class="h-3.5 w-3.5"
-              :class="{ 'animate-spin': loading }"
+              :class="{ 'animate-spin': refreshing || loading }"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -564,23 +544,14 @@ onMounted(() => {
       </div>
 
       <!-- Loading State -->
-      <div v-if="loading" class="flex flex-col items-center justify-center gap-2 py-14 text-slate-500">
+      <div
+        v-if="loading && sensorReadings.length === 0"
+        class="flex flex-col items-center justify-center gap-2 py-14 text-slate-500"
+      >
         <div
           class="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-temp"
         ></div>
         <span class="text-sm font-medium">Loading telemetry records...</span>
-      </div>
-
-      <!-- Error State -->
-      <div v-else-if="error" class="flex flex-col items-center justify-center gap-3 py-12 px-4 text-center">
-        <p class="text-sm font-semibold text-red-700">{{ error }}</p>
-        <button
-          type="button"
-          @click="fetchData"
-          class="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
-        >
-          Try Again
-        </button>
       </div>
 
       <!-- Responsive Data Table -->
@@ -718,7 +689,7 @@ onMounted(() => {
 
       <!-- Pagination Footer -->
       <div
-        v-if="!loading && !error"
+        v-if="!loading || sensorReadings.length > 0"
         class="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3"
       >
         <div class="text-xs font-medium text-slate-600 tabular-nums">

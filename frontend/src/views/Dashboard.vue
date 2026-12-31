@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { Chart, registerables, type ChartData, type ChartOptions } from 'chart.js'
 import { Line } from 'vue-chartjs'
+import { useSensorData } from '@/composables/useSensorData'
 import {
   HUM_THRESHOLD,
   TEMP_THRESHOLD,
@@ -12,43 +13,58 @@ import {
 
 Chart.register(...registerables)
 
-const API_URL = 'http://localhost:3000/api/sensor-data'
-const POLL_INTERVAL_MS = 5000
+const {
+  sensorReadings,
+  simulatedReadings,
+  dataSource,
+  loading,
+  refreshing,
+  lastSyncTime,
+  fetchSensorData,
+  addSimulatedReading,
+  clearSimulatedReadings,
+  startPolling,
+  stopPolling,
+} = useSensorData()
 
-const sensorData = ref<SensorReading[]>([])
-const loading = ref<boolean>(true)
-const refreshing = ref<boolean>(false)
-const error = ref<string | null>(null)
-const lastSyncTime = ref<string>('')
-let intervalId: ReturnType<typeof setInterval> | null = null
+const sensorData = computed<SensorReading[]>(() => sensorReadings.value.slice(-10))
 
-const fetchData = async (isManual = false): Promise<void> => {
-  if (isManual) refreshing.value = true
+// Interactive Sensor Simulator Controls
+const simTemp = ref<number>(27)
+const simHum = ref<number>(65)
+const simFire = ref<boolean>(false)
 
-  try {
-    const response = await fetch(API_URL)
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} — Failed to connect to telemetry API`)
-    }
+const injectSimulatedReading = (): void => {
+  const now = new Date()
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
 
-    const data: unknown = await response.json()
-    if (Array.isArray(data) && data.length > 0) {
-      sensorData.value = (data as SensorReading[]).slice(-10)
-      error.value = null
-      lastSyncTime.value = new Date().toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      })
-    } else {
-      error.value = 'No sensor readings available from server.'
-    }
-  } catch (err: unknown) {
-    error.value = err instanceof Error ? err.message : 'Unable to fetch sensor telemetry.'
-  } finally {
-    loading.value = false
-    refreshing.value = false
+  addSimulatedReading({
+    date,
+    time,
+    temp: Number(simTemp.value),
+    hum: Number(simHum.value),
+    fa: simFire.value,
+    status: true,
+  })
+}
+
+const applyPreset = (preset: 'safe' | 'warning' | 'danger'): void => {
+  if (preset === 'safe') {
+    simTemp.value = 24
+    simHum.value = 60
+    simFire.value = false
+  } else if (preset === 'warning') {
+    simTemp.value = 34
+    simHum.value = 88
+    simFire.value = false
+  } else {
+    simTemp.value = 42
+    simHum.value = 85
+    simFire.value = true
   }
+  injectSimulatedReading()
 }
 
 const latestData = computed<LatestSensorSummary | null>(() => {
@@ -99,7 +115,6 @@ const humProgressPercent = computed<number>(() => {
   return Math.max(0, Math.min((latestData.value.humidity / HUM_THRESHOLD) * 100, 100))
 })
 
-// Gauge circumference for r=16 is ~100.53 (using 100 dasharray)
 const tempGaugeOffset = computed<number>(() => 100 - tempProgressPercent.value)
 const humGaugeOffset = computed<number>(() => 100 - humProgressPercent.value)
 
@@ -275,53 +290,17 @@ const humidityChartOptions: ChartOptions<'line'> = {
 }
 
 onMounted(() => {
-  fetchData()
-
-  intervalId = setInterval(async () => {
-    try {
-      await fetchData()
-      await nextTick()
-    } catch (err) {
-      console.error('Refresh failed:', err)
-    }
-  }, POLL_INTERVAL_MS)
+  void fetchSensorData()
+  startPolling(5000)
 })
 
 onUnmounted(() => {
-  if (intervalId !== null) {
-    clearInterval(intervalId)
-    intervalId = null
-  }
+  stopPolling()
 })
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <!-- Connection Error Banner -->
-    <div
-      v-if="error"
-      role="alert"
-      class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-red-300 bg-red-50 px-5 py-4 text-red-900"
-    >
-      <div class="flex items-start gap-3">
-        <span
-          class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold"
-          >!</span
-        >
-        <div>
-          <p class="text-sm font-semibold">Telemetry Connection Error</p>
-          <p class="text-xs text-red-700 mt-0.5">{{ error }}</p>
-        </div>
-      </div>
-      <button
-        type="button"
-        @click="fetchData(true)"
-        class="self-start sm:self-auto rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 transition-colors cursor-pointer"
-      >
-        Retry Connection
-      </button>
-    </div>
-
     <!-- System Status Banner -->
     <section
       aria-label="System status summary"
@@ -370,11 +349,11 @@ onUnmounted(() => {
               >
                 {{
                   latestData?.overallStatus === 'DANGER'
-                    ? 'CRITICAL / DANGER'
+                    ? 'CRITICAL — DANGER'
                     : latestData?.overallStatus === 'WARNING'
                       ? 'THRESHOLD WARNING'
                       : latestData?.overallStatus === 'SAFE'
-                        ? 'NORMAL / SAFE'
+                        ? 'NORMAL — SAFE'
                         : 'CONNECTING'
                 }}
               </span>
@@ -418,14 +397,14 @@ onUnmounted(() => {
                 : 'bg-white/80 text-slate-700 border border-slate-200/80'
             "
           >
-            <span>Auto-sync 5s</span>
+            <span>{{ dataSource === 'live' ? 'Auto-sync 5s' : 'Fallback Active' }}</span>
             <span v-if="lastSyncTime" class="opacity-60">•</span>
             <span v-if="lastSyncTime">{{ lastSyncTime }}</span>
           </div>
 
           <button
             type="button"
-            @click="fetchData(true)"
+            @click="fetchSensorData({ manual: true })"
             :disabled="refreshing"
             class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
             :class="
@@ -847,6 +826,136 @@ onUnmounted(() => {
           <div v-else class="flex h-full items-center justify-center text-sm text-slate-400">
             No humidity data available.
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Sensor Simulator -->
+    <section
+      aria-label="Interactive Sensor Simulator"
+      class="rounded-2xl bg-white border border-slate-200 p-5 shadow-2xs"
+    >
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm sm:text-base font-bold text-slate-900">
+              Interactive Sensor Simulator
+            </h3>
+            <span
+              v-if="simulatedReadings.length > 0"
+              class="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 tabular-nums"
+            >
+              +{{ simulatedReadings.length }} injected
+            </span>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-500">
+            Test alerts, charts, Table View filters, and PDF incident reports in both Live DB and
+            Demo Mode.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            @click="applyPreset('safe')"
+            class="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
+          >
+            Preset: SAFE
+          </button>
+          <button
+            type="button"
+            @click="applyPreset('warning')"
+            class="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition-colors cursor-pointer"
+          >
+            Preset: WARNING
+          </button>
+          <button
+            type="button"
+            @click="applyPreset('danger')"
+            class="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors cursor-pointer"
+          >
+            Preset: Fire DANGER
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+        <!-- Temp Control -->
+        <div class="md:col-span-4 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
+            <label for="sim-temp">Temperature (°C)</label>
+            <span
+              class="tabular-nums font-bold"
+              :class="simTemp > TEMP_THRESHOLD ? 'text-red-600' : 'text-slate-900'"
+              >{{ simTemp }}°C</span
+            >
+          </div>
+          <input
+            id="sim-temp"
+            v-model.number="simTemp"
+            type="range"
+            min="15"
+            max="55"
+            step="1"
+            class="w-full accent-temp cursor-pointer"
+          />
+        </div>
+
+        <!-- Humidity Control -->
+        <div class="md:col-span-4 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
+            <label for="sim-hum">Humidity (%)</label>
+            <span
+              class="tabular-nums font-bold"
+              :class="simHum > HUM_THRESHOLD ? 'text-amber-700' : 'text-slate-900'"
+              >{{ simHum }}%</span
+            >
+          </div>
+          <input
+            id="sim-hum"
+            v-model.number="simHum"
+            type="range"
+            min="20"
+            max="120"
+            step="1"
+            class="w-full accent-hum cursor-pointer"
+          />
+        </div>
+
+        <!-- Fire Toggle + Action Buttons -->
+        <div class="md:col-span-4 flex flex-wrap items-center justify-between md:justify-end gap-2.5">
+          <label
+            class="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer select-none transition-colors"
+            :class="
+              simFire
+                ? 'border-red-300 bg-red-50 text-red-800'
+                : 'border-slate-200 bg-slate-50 text-slate-700'
+            "
+          >
+            <input
+              v-model="simFire"
+              type="checkbox"
+              class="h-4 w-4 rounded accent-red-600 cursor-pointer"
+            />
+            <span>Fire Anomaly</span>
+          </label>
+
+          <button
+            type="button"
+            @click="injectSimulatedReading"
+            class="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            Inject Reading
+          </button>
+
+          <button
+            v-if="simulatedReadings.length > 0"
+            type="button"
+            @click="clearSimulatedReadings"
+            class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            Reset
+          </button>
         </div>
       </div>
     </section>

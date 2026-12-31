@@ -1,0 +1,416 @@
+[
+  {
+    "id": 1,
+    "date": "2023-03-08",
+    "time": "07:35:44",
+    "temp": 22,
+    "hum": 91,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 2,
+    "date": "2023-03-08",
+    "time": "07:35:46",
+    "temp": 20,
+    "hum": 109,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 3,
+    "date": "2023-03-08",
+    "time": "07:35:48",
+    "temp": 34,
+    "hum": 116,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 4,
+    "date": "2023-03-08",
+    "time": "07:35:50",
+    "temp": 35,
+    "hum": 87,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 5,
+    "date": "2023-03-08",
+    "time": "07:35:52",
+    "temp": 20,
+    "hum": 111,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 6,
+    "date": "2023-03-08",
+    "time": "07:35:54",
+    "temp": 29,
+    "hum": 103,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 7,
+    "date": "2023-03-08",
+    "time": "07:35:56",
+    "temp": 34,
+    "hum": 92,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 8,
+    "date": "2023-03-08",
+    "time": "07:35:58",
+    "temp": 22,
+    "hum": 89,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 9,
+    "date": "2023-03-08",
+    "time": "07:36:00",
+    "temp": 23,
+    "hum": 119,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 10,
+    "date": "2023-03-08",
+    "time": "07:36:02",
+    "temp": 23,
+    "hum": 81,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 11,
+    "date": "2023-03-08",
+    "time": "07:36:04",
+    "temp": 33,
+    "hum": 88,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 12,
+    "date": "2023-03-08",
+    "time": "07:36:06",
+    "temp": 21,
+    "hum": 118,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 13,
+    "date": "2023-03-08",
+    "time": "07:36:08",
+    "temp": 31,
+    "hum": 83,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 15,
+    "date": "2023-03-08",
+    "time": "07:36:12",
+    "temp": 38,
+    "hum": 82,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 16,
+    "date": "2023-03-08",
+    "time": "07:36:14",
+    "temp": 38,
+    "hum": 111,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 17,
+    "date": "2023-03-08",
+    "time": "07:36:16",
+    "temp": 29,
+    "hum": 86,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 18,
+    "date": "2023-03-08",
+    "time": "07:36:18",
+    "temp": 39,
+    "hum": 86,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 20,
+    "date": "2023-03-08",
+    "time": "07:36:22",
+    "temp": 28,
+    "hum": 103,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 21,
+    "date": "2023-03-08",
+    "time": "07:36:24",
+    "temp": 21,
+    "hum": 93,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 26,
+    "date": "2023-03-08",
+    "time": "07:36:34",
+    "temp": 36,
+    "hum": 96,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 27,
+    "date": "2023-03-08",
+    "time": "07:36:36",
+    "temp": 20,
+    "hum": 119,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 28,
+    "date": "2023-03-08",
+    "time": "07:36:38",
+    "temp": 23,
+    "hum": 111,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 29,
+    "date": "2023-03-08",
+    "time": "07:36:40",
+    "temp": 27,
+    "hum": 118,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 30,
+    "date": "2023-03-08",
+    "time": "07:36:42",
+    "temp": 26,
+    "hum": 115,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 31,
+    "date": "2023-03-08",
+    "time": "07:36:44",
+    "temp": 32,
+    "hum": 112,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 32,
+    "date": "2023-03-08",
+    "time": "07:36:46",
+    "temp": 23,
+    "hum": 83,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 33,
+    "date": "2023-03-08",
+    "time": "07:36:48",
+    "temp": 21,
+    "hum": 107,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 34,
+    "date": "2023-03-08",
+    "time": "07:36:50",
+    "temp": 25,
+    "hum": 115,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 35,
+    "date": "2023-03-08",
+    "time": "07:36:52",
+    "temp": 31,
+    "hum": 94,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 36,
+    "date": "2023-03-08",
+    "time": "07:36:54",
+    "temp": 37,
+    "hum": 113,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 37,
+    "date": "2023-03-08",
+    "time": "07:36:56",
+    "temp": 36,
+    "hum": 89,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 38,
+    "date": "2023-03-08",
+    "time": "07:36:58",
+    "temp": 35,
+    "hum": 89,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 39,
+    "date": "2023-03-08",
+    "time": "07:37:00",
+    "temp": 33,
+    "hum": 105,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 40,
+    "date": "2023-03-08",
+    "time": "07:37:02",
+    "temp": 25,
+    "hum": 96,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 41,
+    "date": "2023-03-08",
+    "time": "07:37:04",
+    "temp": 31,
+    "hum": 86,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 42,
+    "date": "2023-03-08",
+    "time": "07:37:06",
+    "temp": 21,
+    "hum": 97,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 43,
+    "date": "2023-03-08",
+    "time": "07:37:08",
+    "temp": 31,
+    "hum": 81,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 44,
+    "date": "2023-03-08",
+    "time": "07:37:10",
+    "temp": 24,
+    "hum": 88,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 45,
+    "date": "2023-03-08",
+    "time": "07:37:12",
+    "temp": 33,
+    "hum": 99,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 46,
+    "date": "2023-03-08",
+    "time": "07:37:14",
+    "temp": 25,
+    "hum": 89,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 47,
+    "date": "2023-03-08",
+    "time": "07:37:16",
+    "temp": 26,
+    "hum": 107,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 48,
+    "date": "2023-03-08",
+    "time": "07:37:18",
+    "temp": 28,
+    "hum": 89,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 49,
+    "date": "2023-03-08",
+    "time": "07:37:20",
+    "temp": 28,
+    "hum": 117,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 50,
+    "date": "2023-03-08",
+    "time": "07:37:22",
+    "temp": 22,
+    "hum": 102,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 51,
+    "date": "2023-03-08",
+    "time": "07:37:24",
+    "temp": 30,
+    "hum": 91,
+    "fa": false,
+    "status": true
+  },
+  {
+    "id": 52,
+    "date": "2023-03-08",
+    "time": "07:37:26",
+    "temp": 26,
+    "hum": 77,
+    "fa": false,
+    "status": true
+  }
+]
